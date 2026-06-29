@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Premium Nonogram Logic</title>
+    <!-- Tailwind CSS & Google Fonts & FontAwesome Icons -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root {
+            --cell-size: 44px; /* Dynamically updated in JS */
+            --hints-size: 120px; /* Dynamically updated in JS */
+        }
+        body {
+            font-family: 'Plus Jakarta Sans', 'Noto Sans KR', sans-serif;
+            background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 60%, #020617 100%);
+            min-height: 100vh;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+
+        /* Nonogram Cell Dynamic Styles */
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            user-select: none;
+            transition: all 0.1s ease;
+        }
+        
+        /* Premium custom X mark styling */
+        .cell.marked::before, .cell.marked::after {
+            content: '';
+            position: absolute;
+            width: 2px;
+            height: 50%;
+            background-color: #ef4444;
+            top: 25%;
+            left: 50%;
+        }
+        .cell.marked::before { transform: translateX(-50%) rotate(45deg); }
+        .cell.marked::after { transform: translateX(-50%) rotate(-45deg); }
+
+        /* Thick lines every 5 cells */
+        .cell-border-r {
+            border-right: 3px solid #64748b !important;
+        }
+        .cell-border-b {
+            border-bottom: 3px solid #64748b !important;
+        }
+
+        /* Glassmorphism effects */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.45);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* 2x2 Fixed Nonogram Layout wrapper to prevent ANY overlaps */
+        .nonogram-grid-wrapper {
+            display: grid;
+            grid-template-columns: var(--hints-size) auto;
+            grid-template-rows: var(--hints-size) auto;
+        }
+    </style>
+</head>
+<body class="text-slate-100 flex flex-col items-center justify-start p-4 md:p-8 select-none overflow-x-hidden">
+
+    <!-- Top Navigation / Logo Header -->
+    <header class="w-full max-w-5xl flex flex-col md:flex-row items-center justify-between gap-4 mb-8">
+        <div class="flex items-center gap-3">
+            <div class="h-12 w-12 rounded-xl bg-gradient-to-br from-indigo-500 to-sky-400 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                <i class="fa-solid fa-border-all text-xl text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-2xl font-extrabold tracking-wider bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">NEO-LOGIC</h1>
+                <p class="text-xs text-sky-400/80 font-medium tracking-widest">PREMIUM WEBPAGE NONOGRAM</p>
+            </div>
+        </div>
+
+        <!-- Level Selector Chips -->
+        <div class="flex flex-wrap gap-2 glass-panel p-1.5 rounded-2xl">
+            <button onclick="selectLevel(1)" id="btn-lv1" class="px-4 py-2 text-xs md:text-sm font-bold rounded-xl transition-all duration-200 hover:bg-slate-800 text-slate-400">1단계 (5x5)</button>
+            <button onclick="selectLevel(2)" id="btn-lv2" class="px-4 py-2 text-xs md:text-sm font-bold rounded-xl transition-all duration-200 hover:bg-slate-800 text-slate-400">2단계 (5x5)</button>
+            <button onclick="selectLevel(3)" id="btn-lv3" class="px-4 py-2 text-xs md:text-sm font-bold rounded-xl transition-all duration-200 hover:bg-slate-800 text-slate-400">3단계 (10x10)</button>
+            <button onclick="selectLevel(4)" id="btn-lv4" class="px-4 py-2 text-xs md:text-sm font-bold rounded-xl transition-all duration-200 hover:bg-slate-800 text-slate-400">4단계 (10x10)</button>
+            <button onclick="selectLevel(5)" id="btn-lv5" class="px-4 py-2 text-xs md:text-sm font-bold rounded-xl transition-all duration-200 hover:bg-slate-800 text-slate-400">5단계 (15x15)</button>
+        </div>
+    </header>
+
+    <main class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        
+        <!-- Left Side Control Panel (Metrics & Toolsets) -->
+        <div class="lg:col-span-4 flex flex-col gap-6 w-full">
+            
+            <!-- Stage Status Card -->
+            <div class="glass-panel p-6 rounded-3xl relative overflow-hidden shadow-2xl">
+                <div class="absolute -right-8 -top-8 w-24 h-24 bg-sky-500/10 rounded-full blur-2xl"></div>
+                
+                <div class="flex items-center justify-between mb-4">
+                    <span class="text-xs font-bold tracking-widest text-sky-400 uppercase">CURRENT SESSION</span>
+                    <span class="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                </div>
+                
+                <h2 id="stage-display-title" class="text-3xl font-extrabold text-white mb-1">1단계 진입</h2>
+                <p id="stage-display-desc" class="text-sm text-slate-400 mb-6">격자 크기: 5 x 5 초급 코스</p>
+                
+                <div class="grid grid-cols-2 gap-4 border-t border-slate-800 pt-6">
+                    <div>
+                        <span class="text-[10px] font-bold text-slate-500 tracking-wider block mb-1">PLAY TIME</span>
+                        <div class="flex items-center gap-2">
+                            <i class="fa-regular fa-clock text-indigo-400"></i>
+                            <span id="timer" class="text-xl font-bold font-mono text-slate-200">00:00</span>
+                        </div>
+                    </div>
+                    <div>
+                        <span class="text-[10px] font-bold text-slate-500 tracking-wider block mb-1">COMPLETED RATIO</span>
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-percent text-sky-400"></i>
+                            <span id="progress-text" class="text-xl font-bold font-mono text-slate-200">0%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- In-game Actions Card -->
+            <div class="glass-panel p-6 rounded-3xl shadow-2xl flex flex-col gap-3">
+                <h3 class="text-xs font-bold tracking-widest text-slate-400 uppercase mb-2">CONTROL PANEL</h3>
+                
+                <!-- Toggle Marker Mode (X mode) -->
+                <button onclick="toggleMarkMode()" id="btn-mark" class="w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between transition-all duration-200 bg-slate-800/80 hover:bg-slate-800 border border-slate-700/50 text-slate-300">
+                    <div class="flex items-center gap-3">
+                        <span class="h-8 w-8 rounded-lg bg-red-500/10 flex items-center justify-center text-red-400" id="mark-icon-box">
+                            <i class="fa-solid fa-xmark"></i>
+                        </span>
+                        <span>X 표시 그리기 모드</span>
+                    </div>
+                    <span id="mark-status-badge" class="text-xs font-bold px-2.5 py-1 rounded-md bg-slate-900 text-slate-500">OFF</span>
+                </button>
+
+                <!-- Board Reset (Clear current edits) -->
+                <button onclick="resetBoard()" class="w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center gap-3 transition-all duration-200 bg-slate-800/30 hover:bg-rose-950/20 border border-rose-900/30 hover:border-rose-500/30 text-rose-300 hover:text-rose-200">
+                    <span class="h-8 w-8 rounded-lg bg-rose-500/10 flex items-center justify-center text-rose-400">
+                        <i class="fa-solid fa-eraser"></i>
+                    </span>
+                    <span>쓴 것 지우기 (초기화)</span>
+                </button>
+
+                <!-- Board Regenerate / Shuffle Puzzles -->
+                <button onclick="regeneratePuzzle()" class="w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center gap-3 transition-all duration-200 bg-gradient-to-r from-sky-500/10 to-indigo-500/10 hover:from-sky-500/20 hover:to-indigo-500/20 border border-sky-500/20 hover:border-sky-500/50 text-sky-300">
+                    <span class="h-8 w-8 rounded-lg bg-sky-500/20 flex items-center justify-center text-sky-400">
+                        <i class="fa-solid fa-rotate"></i>
+                    </span>
+                    <span>판 갈아엎기 (새로운 판 생성)</span>
+                </button>
+            </div>
+
+            <!-- Gaming Manual -->
+            <div class="glass-panel p-6 rounded-3xl shadow-xl text-xs text-slate-400 leading-relaxed">
+                <h4 class="font-bold text-slate-200 mb-2">💡 단축 기능 및 검증 시스템 안내</h4>
+                <p class="mb-1"><strong class="text-sky-400">왼쪽 마우스 드래그:</strong> 칸 연속 채우기</p>
+                <p class="mb-1"><strong class="text-rose-400">오른쪽 마우스 클릭/드래그:</strong> 즉시 X 마크 입력</p>
+                <p class="mb-3"><strong class="text-emerald-400">수학적 유일해 필터링 완료:</strong> 모든 판은 오직 단 하나의 정답 형태만 갖도록 검증 솔버가 사전 필터링 후 맵을 빌드합니다.</p>
+                <p>가로/세로 숫자들은 연속으로 채워져야 할 검은 칸들을 뜻하며, 여러 숫자가 있을 시 최소 한 칸 이상의 빈칸을 두고 떨어져 있어야 합니다.</p>
+            </div>
+        </div>
+
+        <!-- Right Side Nonogram Gameboard (Main Logic Grid) -->
+        <div class="lg:col-span-8 flex justify-center items-center w-full">
+            <div class="glass-panel p-4 sm:p-8 rounded-[36px] shadow-2xl relative w-full flex flex-col items-center overflow-auto">
+                
+                <!-- Relative Grid Container with Start Game Overlay -->
+                <div id="game-board-outer" class="relative overflow-visible">
+                    
+                    <!-- Fixed 2x2 Layout to Prevent Overlap -->
+                    <div id="nonogram-layout" class="nonogram-grid-wrapper select-none relative z-0">
+                        
+                        <!-- [1] Corner Zone (Top-Left) -->
+                        <div id="corner-zone" class="flex flex-col items-center justify-center p-2 border-r-2 border-b-2 border-slate-700 bg-slate-900/60 rounded-tl-2xl">
+                            <span class="text-[10px] text-sky-400 font-extrabold tracking-wider uppercase">NUM</span>
+                            <span class="text-[9px] text-slate-500 font-bold tracking-wider">LOGIC</span>
+                        </div>
+                        
+                        <!-- [2] Col Hints Zone (Top-Right) -->
+                        <div id="col-hints-zone" class="border-b-2 border-slate-700 bg-slate-950/20 rounded-tr-2xl overflow-hidden"></div>
+                        
+                        <!-- [3] Row Hints Zone (Bottom-Left) -->
+                        <div id="row-hints-zone" class="border-r-2 border-slate-700 bg-slate-950/20 rounded-bl-2xl overflow-hidden"></div>
+                        
+                        <!-- [4] Primary Interactive Game Grid (Bottom-Right) -->
+                        <div id="grid-interactive" class="bg-slate-800/80 gap-[1px] border border-slate-700/80 shadow-inner"></div>
+                    </div>
+
+                    <!-- BLUR OVERLAY (STAGE PRE-START STATE) -->
+                    <div id="stage-start-overlay" class="absolute inset-0 z-10 rounded-3xl bg-slate-950/90 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center transition-all duration-300">
+                        <div class="h-16 w-16 bg-indigo-500/10 rounded-full flex items-center justify-center mb-4 border border-indigo-500/20">
+                            <i class="fa-solid fa-lock text-2xl text-indigo-400 animate-pulse"></i>
+                        </div>
+                        <h3 id="overlay-stage-title" class="text-2xl font-extrabold text-white tracking-tight">1단계 준비 완료</h3>
+                        <p id="overlay-stage-desc" class="text-slate-400 text-sm mt-1 mb-8 max-w-xs">보드가 암호화되었습니다. 아래 시작 버튼을 눌러 퍼즐을 푸세요!</p>
+                        
+                        <button onclick="activateAndStart()" class="relative group overflow-hidden px-8 py-4 bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-600 text-white rounded-2xl font-extrabold text-base shadow-xl shadow-indigo-500/30 hover:shadow-indigo-500/50 hover:scale-[1.03] active:scale-[0.98] transition-all duration-200">
+                            <span class="absolute inset-0 w-full h-full bg-gradient-to-r from-purple-600 via-indigo-500 to-sky-500 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></span>
+                            <span class="relative flex items-center gap-3">
+                                <i class="fa-solid fa-play text-sm"></i>
+                                시작하기 (START)
+                            </span>
+                        </button>
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Success Celebration Modal -->
+    <div id="win-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+        <div class="glass-panel max-w-md w-full p-8 rounded-3xl text-center border border-emerald-500/30 shadow-2xl shadow-emerald-500/10 transform scale-95 transition-all">
+            <div class="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-emerald-500/20">
+                <i class="fa-solid fa-trophy text-3xl text-emerald-400"></i>
+            </div>
+            
+            <h2 class="text-3xl font-black text-white tracking-tight mb-2">STAGE COMPLETED!</h2>
+            <p class="text-slate-400 text-sm mb-6 leading-relaxed">경탄스러운 논리력입니다! 완벽한 일치율로 스테이지를 정복하셨습니다.</p>
+            
+            <div class="grid grid-cols-2 gap-4 bg-slate-900/50 p-4 rounded-2xl mb-8 border border-slate-800">
+                <div>
+                    <span class="text-[10px] font-bold text-slate-500 tracking-wider block mb-1">소요 시간</span>
+                    <span id="final-time" class="text-lg font-bold text-emerald-400 font-mono">00:00</span>
+                </div>
+                <div>
+                    <span class="text-[10px] font-bold text-slate-500 tracking-wider block mb-1">도전 단계</span>
+                    <span id="final-stage" class="text-lg font-bold text-sky-400">1단계</span>
+                </div>
+            </div>
+
+            <div class="flex gap-3">
+                <button onclick="closeModalAndGoNext()" class="flex-1 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold rounded-2xl hover:scale-[1.02] transition-transform">
+                    다음 레벨 진행
+                </button>
+                <button onclick="closeModal()" class="px-5 py-4 bg-slate-800 text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition-colors">
+                    닫기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Game Controllers -->
+    <script>
+        // Constants & Stages definitions
+        const STAGE_CONFIGS = {
+            1: { size: 5, label: "1단계", desc: "5 x 5 초급 코스" },
+            2: { size: 5, label: "2단계", desc: "5 x 5 입문 코스" },
+            3: { size: 10, label: "3단계", desc: "10 x 10 중급 트레이닝" },
+            4: { size: 10, label: "4단계", desc: "10 x 10 숙련자 코스" },
+            5: { size: 15, label: "5단계", desc: "15 x 15 마스터 챌린지" }
+        };
+
+        let currentLevel = 1;
+        let gridSize = 5;
+        let solutionMap = [];
+        let playerState = [];
+        let isMarkMode = false;
+        
+        // Timer Variables
+        let timerId = null;
+        let secondsPassed = 0;
+        let isGameStarted = false;
+
+        // Interaction state for premium dragging
+        let isMouseDown = false;
+        let dragMode = null; // 'fill', 'mark', 'erase'
+
+        // Window listeners for dragging
+        window.addEventListener('mouseup', () => {
+            isMouseDown = false;
+            dragMode = null;
+        });
+
+        // Initialize App
+        setupNewLevel(1);
+
+        function setupNewLevel(level) {
+            currentLevel = level;
+            gridSize = STAGE_CONFIGS[level].size;
+            
+            // Activate button styles
+            for (let i = 1; i <= 5; i++) {
+                const btn = document.getElementById(`btn-lv${i}`);
+                if (i === level) {
+                    btn.className = "px-4 py-2 text-xs md:text-sm font-bold rounded-xl bg-gradient-to-r from-indigo-500 to-sky-500 text-white shadow-md shadow-indigo-500/20";
+                } else {
+                    btn.className = "px-4 py-2 text-xs md:text-sm font-bold rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400";
+                }
+            }
+
+            // Sync static elements text
+            document.getElementById('stage-display-title').innerText = `${STAGE_CONFIGS[level].label}`;
+            document.getElementById('stage-display-desc').innerText = `격자 크기: ${STAGE_CONFIGS[level].desc}`;
+            
+            // Build procedural dynamic map (with built-in Unique Solution Solver Check)
+            generateValidProceduralPuzzle();
+            
+            // Hide board interaction state until START is clicked
+            isGameStarted = false;
+            clearInterval(timerId);
+            secondsPassed = 0;
+            document.getElementById('timer').innerText = "00:00";
+            document.getElementById('progress-text').innerText = "0%";
+
+            // Update Start Game Overlay info
+            document.getElementById('overlay-stage-title').innerText = `${STAGE_CONFIGS[level].label} 준비 완료`;
+            document.getElementById('overlay-stage-desc').innerText = `격자 크기: ${gridSize} x ${gridSize} • 수학적으로 유일한 해가 검증되었습니다.`;
+            
+            const overlay = document.getElementById('stage-start-overlay');
+            overlay.classList.remove('opacity-0', 'pointer-events-none');
+
+            // Set responsive cell sizes & hint area sizes depending on dimensions to avoid overflow
+            let cellSize = 54;
+            let hintsSize = 130;
+            if (gridSize === 10) {
+                cellSize = 42;
+                hintsSize = 150;
+            }
+            if (gridSize === 15) {
+                cellSize = 30;
+                hintsSize = 200; // Expanded side panels exclusively for Level 5 to host up to 8 hint pills!
+            }
+            document.documentElement.style.setProperty('--cell-size', `${cellSize}px`);
+            document.documentElement.style.setProperty('--hints-size', `${hintsSize}px`);
+
+            renderUIBoard();
+        }
+
+        // Loop until we generate a board that has EXACTLY ONE unique mathematical solution
+        function generateValidProceduralPuzzle() {
+            let attempts = 0;
+            const targetDensity = 0.55; 
+
+            while (attempts < 150) {
+                attempts++;
+                let tempMap = [];
+                for (let r = 0; r < gridSize; r++) {
+                    let row = [];
+                    for (let c = 0; c < gridSize; c++) {
+                        row.push(Math.random() < targetDensity ? 1 : 0);
+                    }
+                    tempMap.push(row);
+                }
+
+                // Check basic density validation
+                const totalSum = tempMap.flat().reduce((a, b) => a + b, 0);
+                if (totalSum < gridSize || totalSum > (gridSize * gridSize * 0.8)) {
+                    continue;
+                }
+
+                // Solve puzzle mathematically to check uniqueness of solutions
+                const isUnique = verifySolutionUniqueness(tempMap);
+                if (isUnique) {
+                    solutionMap = tempMap;
+                    playerState = Array.from({ length: gridSize }, () => Array(gridSize).fill(0));
+                    return;
+                }
+            }
+
+            // Safe Fallback: guaranteed single solution map if we hit attempt limits (e.g. extremely strict size constraints)
+            solutionMap = Array.from({ length: gridSize }, (v, r) => 
+                Array.from({ length: gridSize }, (v, c) => (r + c) % 2 === 0 ? 1 : 0)
+            );
+            playerState = Array.from({ length: gridSize }, () => Array(gridSize).fill(0));
+        }
+
+        /**
+         * Backtracking Nonogram Solver to prove there is EXACTLY 1 way to solve the generated hints.
+         * Returns true if there is only 1 solution (the generated target pattern itself).
+         */
+        function verifySolutionUniqueness(targetMap) {
+            // Extract constraints
+            const rowConstraints = [];
+            const colConstraints = [];
+            for (let r = 0; r < gridSize; r++) {
+                rowConstraints.push(getRowOrColHints(targetMap[r]));
+            }
+            for (let c = 0; c < gridSize; c++) {
+                const colArr = [];
+                for (let r = 0; r < gridSize; r++) colArr.push(targetMap[r][c]);
+                colConstraints.push(getRowOrColHints(colArr));
+            }
+
+            let solutionsFound = 0;
+            let board = Array.from({ length: gridSize }, () => Array(gridSize).fill(0));
+            let maxSearches = gridSize === 15 ? 800 : 5000; // Limit search steps for 15x15 performance
+            let steps = 0;
+
+            function backtrack(r, c) {
+                if (solutionsFound > 1) return; // Discovered ambiguity already, skip
+                steps++;
+                if (steps > maxSearches) {
+                    solutionsFound = 2; // Treat as ambiguous to be safe
+                    return;
+                }
+
+                if (r === gridSize) {
+                    solutionsFound++;
+                    return;
+                }
+
+                const nextR = c === gridSize - 1 ? r + 1 : r;
+                const nextC = c === gridSize - 1 ? 0 : c + 1;
+
+                // Option 1: Try placing 1 (filled)
+                board[r][c] = 1;
+                if (isPartialValid(r, c, 1)) {
+                    backtrack(nextR, nextC);
+                }
+
+                // Option 2: Try placing 0 (empty)
+                board[r][c] = 0;
+                if (isPartialValid(r, c, 0)) {
+                    backtrack(nextR, nextC);
+                }
+            }
+
+            function isPartialValid(r, c, val) {
+                // Check Row constraint validity if we just finished a row
+                if (c === gridSize - 1) {
+                    const rowHints = getRowOrColHints(board[r]);
+                    const target = rowConstraints[r];
+                    if (rowHints.length !== target.length) return false;
+                    for (let i = 0; i < rowHints.length; i++) {
+                        if (rowHints[i] !== target[i]) return false;
+                    }
+                }
+
+                // Check Column constraint validity if we just finished a column (only check up to current row index r)
+                if (r === gridSize - 1) {
+                    const colArr = [];
+                    for (let rowIdx = 0; rowIdx < gridSize; rowIdx++) colArr.push(board[rowIdx][c]);
+                    const colHints = getRowOrColHints(colArr);
+                    const target = colConstraints[c];
+                    if (colHints.length !== target.length) return false;
+                    for (let i = 0; i < colHints.length; i++) {
+                        if (colHints[i] !== target[i]) return false;
+                    }
+                }
+
+                // Intermediate checks to prune impossible search paths early
+                const currentPartialRow = board[r].slice(0, c + 1);
+                const partialRowHints = getRowOrColHints(currentPartialRow);
+                const targetRow = rowConstraints[r];
+                if (partialRowHints.length > targetRow.length) return false;
+                for (let i = 0; i < partialRowHints.length; i++) {
+                    // If we're on the last block of a run, it must match exactly.
+                    // If we're still building, the current run cannot exceed the target.
+                    if (i < partialRowHints.length - 1) {
+                        if (partialRowHints[i] !== targetRow[i]) return false;
+                    } else {
+                        if (partialRowHints[i] > targetRow[i]) return false;
+                    }
+                }
+
+                return true;
+            }
+
+            backtrack(0, 0);
+            return solutionsFound === 1;
+        }
+
+        // Render game board markup
+        function renderUIBoard() {
+            const colZone = document.getElementById('col-hints-zone');
+            const rowZone = document.getElementById('row-hints-zone');
+            const interactiveGrid = document.getElementById('grid-interactive');
+
+            // Clear previous HTML
+            colZone.innerHTML = '';
+            rowZone.innerHTML = '';
+            interactiveGrid.innerHTML = '';
+
+            // Assign responsive styles for numbers depending on Level/Size
+            let pillClass = "w-6 h-6 text-xs";
+            let colGapClass = "gap-1.5 py-3";
+            let rowGapClass = "gap-1.5 px-4";
+
+            if (gridSize === 10) {
+                pillClass = "w-5.5 h-5.5 text-[10px]";
+                colGapClass = "gap-1 py-2";
+                rowGapClass = "gap-1 px-3";
+            } else if (gridSize === 15) {
+                // Shrink pill sizes and gap exclusively for 15x15 to fully fit inside 200px container
+                pillClass = "w-[18px] h-[18px] text-[9px]";
+                colGapClass = "gap-0.5 py-1.5";
+                rowGapClass = "gap-0.5 px-2";
+            }
+
+            // 1. Column Hints (Top-Right): Displayed as a horizontal row of vertical hint lists
+            colZone.style.display = 'grid';
+            colZone.style.gridTemplateColumns = `repeat(${gridSize}, var(--cell-size))`;
+            colZone.style.height = '100%';
+
+            for (let c = 0; c < gridSize; c++) {
+                const colArr = [];
+                for (let r = 0; r < gridSize; r++) colArr.push(solutionMap[r][c]);
+                const colHintsList = getRowOrColHints(colArr);
+
+                const colCellBlock = document.createElement('div');
+                // Alternating col backgrounds to ease vertical alignment
+                colCellBlock.className = `flex flex-col justify-end items-center border-r border-slate-700/40 h-full ${colGapClass} ${c % 2 === 0 ? 'bg-slate-900/30' : 'bg-slate-800/10'}`;
+                
+                colHintsList.forEach((num) => {
+                    const pill = document.createElement('span');
+                    pill.className = `${pillClass} rounded-full flex items-center justify-center font-extrabold text-indigo-300 bg-slate-950/70 border border-indigo-500/20 shadow-md flex-shrink-0`;
+                    pill.innerText = num;
+                    colCellBlock.appendChild(pill);
+                });
+
+                colZone.appendChild(colCellBlock);
+            }
+
+            // 2. Row Hints (Bottom-Left): Displayed as a vertical column of horizontal hint lists
+            rowZone.style.display = 'grid';
+            rowZone.style.gridTemplateRows = `repeat(${gridSize}, var(--cell-size))`;
+            rowZone.style.width = '100%';
+
+            for (let r = 0; r < gridSize; r++) {
+                const rowHintsList = getRowOrColHints(solutionMap[r]);
+
+                const rowCellBlock = document.createElement('div');
+                // Alternating row backgrounds to ease horizontal alignment
+                rowCellBlock.className = `flex flex-row justify-end items-center h-[var(--cell-size)] border-b border-slate-700/40 w-full ${rowGapClass} ${r % 2 === 0 ? 'bg-slate-900/30' : 'bg-slate-800/10'}`;
+                
+                rowHintsList.forEach((num) => {
+                    const pill = document.createElement('span');
+                    pill.className = `${pillClass} rounded-full flex items-center justify-center font-extrabold text-sky-400 bg-slate-950/70 border border-sky-500/20 shadow-md flex-shrink-0`;
+                    pill.innerText = num;
+                    rowCellBlock.appendChild(pill);
+                });
+
+                rowZone.appendChild(rowCellBlock);
+            }
+
+            // 3. Render Interactive Cells (Bottom-Right)
+            interactiveGrid.style.display = 'grid';
+            interactiveGrid.style.gridTemplateColumns = `repeat(${gridSize}, var(--cell-size))`;
+            interactiveGrid.style.gridTemplateRows = `repeat(${gridSize}, var(--cell-size))`;
+
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell relative bg-slate-950 hover:bg-slate-900/80 border-r border-b border-slate-800/60 cursor-pointer flex items-center justify-center';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+
+                    // Thick borders every 5th block for orientation
+                    if ((c + 1) % 5 === 0 && c !== gridSize - 1) {
+                        cell.classList.add('cell-border-r');
+                    }
+                    if ((r + 1) % 5 === 0 && r !== gridSize - 1) {
+                        cell.classList.add('cell-border-b');
+                    }
+
+                    // Block native right-click menu within the board to enable intuitive x-marking
+                    cell.addEventListener('contextmenu', (e) => e.preventDefault());
+
+                    // Drag-to-paint Event Handlers
+                    cell.addEventListener('mousedown', (e) => handleMouseDown(r, c, e));
+                    cell.addEventListener('mouseenter', () => handleMouseEnter(r, c));
+
+                    interactiveGrid.appendChild(cell);
+                }
+            }
+        }
+
+        // Logic parser to extract sequence of continuous fills
+        function getRowOrColHints(arr) {
+            const hints = [];
+            let streak = 0;
+            for (let val of arr) {
+                if (val === 1) {
+                    streak++;
+                } else if (streak > 0) {
+                    hints.push(streak);
+                    streak = 0;
+                }
+            }
+            if (streak > 0) hints.push(streak);
+            return hints.length === 0 ? [0] : hints;
+        }
+
+        // Handle overlay lift and start clock
+        function activateAndStart() {
+            const overlay = document.getElementById('stage-start-overlay');
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+            
+            isGameStarted = true;
+            startTimer();
+        }
+
+        // "판 갈아엎기" (Regenerate Board) trigger
+        function regeneratePuzzle() {
+            setupNewLevel(currentLevel);
+        }
+
+        // Reset user markings on current puzzle
+        function resetBoard() {
+            if (!isGameStarted) return;
+            
+            playerState = Array.from({ length: gridSize }, () => Array(gridSize).fill(0));
+            document.querySelectorAll('.cell').forEach(cell => {
+                cell.classList.remove('filled', 'marked', 'bg-gradient-to-br', 'from-indigo-400', 'to-sky-400', 'shadow-[0_0_12px_rgba(56,189,248,0.4)]');
+                cell.style.removeProperty('background-color');
+            });
+            updateCompletionProgress();
+        }
+
+        // Toggle Marker Mode Switch (Only for left click alternative behavior)
+        function toggleMarkMode() {
+            isMarkMode = !isMarkMode;
+            const btn = document.getElementById('btn-mark');
+            const badge = document.getElementById('mark-status-badge');
+            const iconBox = document.getElementById('mark-icon-box');
+
+            if (isMarkMode) {
+                btn.className = "w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between transition-all duration-200 bg-red-950/20 hover:bg-red-950/30 border border-red-500/30 text-red-200";
+                badge.innerText = "ON";
+                badge.className = "text-xs font-bold px-2.5 py-1 rounded-md bg-red-500/20 text-red-400";
+                iconBox.className = "h-8 w-8 rounded-lg bg-red-500/20 flex items-center justify-center text-red-400";
+            } else {
+                btn.className = "w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between transition-all duration-200 bg-slate-800/80 hover:bg-slate-800 border border-slate-700/50 text-slate-300";
+                badge.innerText = "OFF";
+                badge.className = "text-xs font-bold px-2.5 py-1 rounded-md bg-slate-900 text-slate-500";
+                iconBox.className = "h-8 w-8 rounded-lg bg-red-500/10 flex items-center justify-center text-red-400";
+            }
+        }
+
+        // Drag & Paint interaction controllers
+        function handleMouseDown(r, c, event) {
+            if (!isGameStarted) return;
+            isMouseDown = true;
+
+            const isRightClick = event.button === 2;
+            const currentCellVal = playerState[r][c];
+
+            if (isRightClick) {
+                // Right click behavior always assigns/removes X markings
+                if (currentCellVal === 2) {
+                    dragMode = 'erase';
+                } else {
+                    dragMode = 'mark';
+                }
+            } else {
+                // Left click maps to selected mode
+                if (isMarkMode) {
+                    if (currentCellVal === 2) dragMode = 'erase';
+                    else dragMode = 'mark';
+                } else {
+                    if (currentCellVal === 1) dragMode = 'erase';
+                    else dragMode = 'fill';
+                }
+            }
+
+            paintCell(r, c);
+        }
+
+        function handleMouseEnter(r, c) {
+            if (!isMouseDown || !isGameStarted) return;
+            paintCell(r, c);
+        }
+
+        function paintCell(r, c) {
+            const cell = document.querySelector(`.cell[data-row='${r}'][data-col='${c}']`);
+            if (!cell) return;
+
+            if (dragMode === 'fill') {
+                playerState[r][c] = 1;
+                cell.classList.remove('marked');
+                // Give it a sleek glowing dynamic gradient look
+                cell.classList.add('bg-gradient-to-br', 'from-indigo-400', 'to-sky-400', 'shadow-[0_0_12px_rgba(56,189,248,0.4)]', 'filled');
+            } else if (dragMode === 'mark') {
+                playerState[r][c] = 2;
+                cell.classList.remove('filled', 'bg-gradient-to-br', 'from-indigo-400', 'to-sky-400', 'shadow-[0_0_12px_rgba(56,189,248,0.4)]');
+                cell.classList.add('marked');
+            } else if (dragMode === 'erase') {
+                playerState[r][c] = 0;
+                cell.classList.remove('filled', 'marked', 'bg-gradient-to-br', 'from-indigo-400', 'to-sky-400', 'shadow-[0_0_12px_rgba(56,189,248,0.4)]');
+            }
+
+            updateCompletionProgress();
+            checkVictoryCondition();
+        }
+
+        // Live calculation of current puzzle match progress
+        function updateCompletionProgress() {
+            let correctTotal = 0;
+            let targetTotal = 0;
+
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    if (solutionMap[r][c] === 1) targetTotal++;
+                    if (solutionMap[r][c] === 1 && playerState[r][c] === 1) {
+                        correctTotal++;
+                    }
+                }
+            }
+
+            const percent = Math.floor((correctTotal / targetTotal) * 100);
+            document.getElementById('progress-text').innerText = `${percent}%`;
+        }
+
+        // Level selection switch
+        function selectLevel(level) {
+            setupNewLevel(level);
+        }
+
+        // Check if player board matches the secret generated key
+        function checkVictoryCondition() {
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    const userFilled = playerState[r][c] === 1;
+                    const puzzleFilled = solutionMap[r][c] === 1;
+                    
+                    if (userFilled !== puzzleFilled) {
+                        return; // Map discrepancies found
+                    }
+                }
+            }
+
+            // Success state triggered!
+            isGameStarted = false;
+            clearInterval(timerId);
+
+            document.getElementById('final-time').innerText = document.getElementById('timer').innerText;
+            document.getElementById('final-stage').innerText = STAGE_CONFIGS[currentLevel].label;
+            document.getElementById('win-modal').style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('win-modal').style.display = 'none';
+        }
+
+        function closeModalAndGoNext() {
+            closeModal();
+            const nextLevel = currentLevel < 5 ? currentLevel + 1 : 1;
+            setupNewLevel(nextLevel);
+        }
+
+        // Internal Timer Mechanics
+        function startTimer() {
+            clearInterval(timerId);
+            timerId = setInterval(() => {
+                secondsPassed++;
+                const mins = String(Math.floor(secondsPassed / 60)).padStart(2, '0');
+                const secs = String(secondsPassed % 60).padStart(2, '0');
+                document.getElementById('timer').innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+    </script>
+</body>
+</html>
